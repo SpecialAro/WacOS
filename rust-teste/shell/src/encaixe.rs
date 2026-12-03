@@ -451,3 +451,54 @@ pub fn half(h: HWND, right: bool) {
         apply(h, 1, t, sr);
     }
 }
+
+fn monitor_in_direction(mons: &[RECT], current: usize, right: bool) -> Option<usize> {
+    let c = mons[current];
+    let (cx, cy) = ((c.left + c.right) / 2, (c.top + c.bottom) / 2);
+    mons.iter()
+        .enumerate()
+        .filter(|(i, m)| *i != current && if right { (m.left + m.right) / 2 > cx } else { (m.left + m.right) / 2 < cx })
+        .min_by_key(|(_, m)| (((m.left + m.right) / 2 - cx).abs(), ((m.top + m.bottom) / 2 - cy).abs()))
+        .map(|(i, _)| i)
+}
+
+/// Win+Shift+← / →: leva a janela ao monitor seguinte, mantendo o estado maximizado e a posição relativa.
+pub fn move_to_monitor(h: HWND, right: bool) {
+    unsafe extern "system" fn cb(m: HMONITOR, _: HDC, r: *mut RECT, l: LPARAM) -> BOOL {
+        (*(l.0 as *mut Vec<(HMONITOR, RECT)>)).push((m, *r));
+        TRUE
+    }
+    unsafe {
+        if h.0.is_null() || !IsWindow(h).as_bool() {
+            return;
+        }
+        let current = MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST);
+        let mut mons: Vec<(HMONITOR, RECT)> = Vec::new();
+        let _ = EnumDisplayMonitors(None, None, Some(cb), LPARAM(&mut mons as *mut _ as isize));
+        let Some(from) = mons.iter().position(|(m, _)| *m == current) else { return };
+        let rects: Vec<_> = mons.iter().map(|(_, r)| *r).collect();
+        let Some(to) = monitor_in_direction(&rects, from, right) else { return };
+        let (a, b) = (mons[from].1, mons[to].1);
+        let mut r = RECT::default();
+        if GetWindowRect(h, &mut r).is_ok() {
+            let _ = SetWindowPos(h, None, r.left + b.left - a.left, r.top + b.top - a.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn picks_nearest_monitor_in_requested_direction() {
+        let mons = [
+            RECT { left: -1920, top: 0, right: 0, bottom: 1080 },
+            RECT { left: 0, top: 0, right: 2560, bottom: 1440 },
+            RECT { left: 2560, top: -400, right: 4480, bottom: 680 },
+        ];
+        assert_eq!(monitor_in_direction(&mons, 1, false), Some(0));
+        assert_eq!(monitor_in_direction(&mons, 1, true), Some(2));
+        assert_eq!(monitor_in_direction(&mons, 2, true), None);
+    }
+}

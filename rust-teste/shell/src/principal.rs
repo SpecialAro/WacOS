@@ -530,12 +530,12 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         eat(st);
         return LRESULT(1);
     }
-    if st.win_down && down && (is(VK_LEFT) || is(VK_RIGHT)) && !ctrl && !shift && !alt {
-        // Win+←/→: metade da tela (o encaixe do Windows fica desligado enquanto o Shell roda)
+    if st.win_down && down && (is(VK_LEFT) || is(VK_RIGHT)) && !ctrl && !alt {
+        // Win+←/→: metade da tela; com Shift, leva a janela ao outro monitor. O encaixe do Windows fica desligado.
         if !st.win_combo {
             eat(st);
         }
-        post(WM_APP_SNAP, vk as usize, 0);
+        post(WM_APP_SNAP, vk as usize, shift as isize);
         return LRESULT(1);
     }
     if st.win_down && down && !st.win_combo && (is(VK_UP) || is(VK_DOWN)) && !GetPropW(GetForegroundWindow(), w!("MacJanela")).is_invalid() {
@@ -1885,7 +1885,11 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
             if w_.0 == VK_LEFT.0 as usize || w_.0 == VK_RIGHT.0 as usize {
                 let root = GetAncestor(fg, GA_ROOT);
                 if !root.0.is_null() && !apps::is_shell_window(root) && GetWindowLongW(root, GWL_STYLE) as u32 & WS_THICKFRAME.0 != 0 {
-                    encaixe::half(root, w_.0 == VK_RIGHT.0 as usize);
+                    if l.0 != 0 {
+                        encaixe::move_to_monitor(root, w_.0 == VK_RIGHT.0 as usize);
+                    } else {
+                        encaixe::half(root, w_.0 == VK_RIGHT.0 as usize);
+                    }
                 }
                 return LRESULT(0);
             }
